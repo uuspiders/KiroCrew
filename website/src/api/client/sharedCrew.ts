@@ -22,6 +22,7 @@ import type {
 } from '../sharedCrewUi'
 import type { CrewModeResponse } from '../sharedCrewMode'
 import type { SsmCreated, SsmStatus } from '../sharedCrewSsm'
+import type { MemberEnded, MemberLinkCreated, MembersStatus } from '../sharedCrewMembers'
 import { CONFIRM_IRREVERSIBLE_HEADER, type CreateInvitesBody, type FirstShareView, type TailscaleInvite, type TailscaleInvitesStatus } from '../sharedCrewInvites'
 import type { ClientTransport } from './transport'
 
@@ -119,6 +120,24 @@ export function createSharedCrewEndpoints({ get, post, put, del, j, jSharedCrewP
       await j(await post('/api/shared-crew/ssm/invites', { alias })) as SsmCreated,
     sharedCrewSsmRevokeInvite: async (id: string): Promise<{ revoked: boolean }> =>
       await j(await del('/api/shared-crew/ssm/invites/' + encodeURIComponent(id))) as { revoked: boolean },
+    /** Member accounts. Owner-only; a 404 (no such route) or 403 (not the owner) reads as "not available". */
+    sharedCrewMembers: async (): Promise<Maybe<MembersStatus>> => {
+      const r = await get('/api/shared-crew/members')
+      if (r.status === 404 || r.status === 403) return null
+      return await j(r) as MembersStatus
+    },
+    sharedCrewMembersCreateLink: async (displayName: string, ttlHours: number): Promise<MemberLinkCreated> =>
+      await j(await post('/api/shared-crew/members/invites', { display_name: displayName, ttl_hours: ttlHours })) as MemberLinkCreated,
+    sharedCrewMembersRevokeLink: async (id: string): Promise<{ revoked: boolean }> =>
+      await j(await del('/api/shared-crew/members/invites/' + encodeURIComponent(id))) as { revoked: boolean },
+    sharedCrewMemberDisable: async (id: string): Promise<MemberEnded> =>
+      await j(await post('/api/shared-crew/members/' + encodeURIComponent(id) + '/disable')) as MemberEnded,
+    sharedCrewMemberEnable: async (id: string): Promise<MemberEnded> =>
+      await j(await post('/api/shared-crew/members/' + encodeURIComponent(id) + '/enable')) as MemberEnded,
+    sharedCrewMemberResetPassword: async (id: string, password: string): Promise<MemberEnded> =>
+      await j(await post('/api/shared-crew/members/' + encodeURIComponent(id) + '/password', { password })) as MemberEnded,
+    sharedCrewMemberDelete: async (id: string): Promise<MemberEnded> =>
+      await j(await del('/api/shared-crew/members/' + encodeURIComponent(id))) as MemberEnded,
     /** The first-share warning's state and counts. Owner-only. */
     sharedCrewAccess: () => read<FirstShareView>('/api/shared-crew/access'),
     sharedCrewAckFirstShare: async (): Promise<void> => {

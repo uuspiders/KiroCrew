@@ -35,7 +35,12 @@ __all__ = [
 
 #: Provenances whose principal was admitted by an enforced membership boundary.
 _MEMBER_PROVENANCES = frozenset(
-    {Provenance.TAILSCALE_SERVE, Provenance.TAILSCALE_LISTENER, Provenance.SSM_INVITE}
+    {
+        Provenance.TAILSCALE_SERVE,
+        Provenance.TAILSCALE_LISTENER,
+        Provenance.SSM_INVITE,
+        Provenance.MEMBER_ACCOUNT,
+    }
 )
 
 

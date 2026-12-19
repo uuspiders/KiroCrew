@@ -21,6 +21,8 @@ Evidence, strongest first:
 * a tailnet peer the direct tailnet listener admitted through its access set
   (``tailscale_listener``);
 * a person the SSM listener admitted by a Crew invite (``ssm_invite``);
+* a person the member listener admitted by a member account session
+  (``member_account``);
 * a tailnet peer connected to the gateway's tailnet address directly, resolved
   here through the daemon's ``whois`` of the socket address
   (``tailscale_direct``, attribution only);
@@ -43,10 +45,12 @@ from typing import TYPE_CHECKING, Any
 
 from kiro_crew.shared_crew.contracts import (
     ACTOR_REQUEST_KEY,
+    MEMBER_GUEST_REQUEST_KEY,
     SSM_GUEST_REQUEST_KEY,
     ActorContext,
     AuthSnapshot,
     DisplaySnapshot,
+    MemberGuest,
     Principal,
     PrincipalKind,
     Provenance,
@@ -71,6 +75,8 @@ PROVIDER_LOCAL = "local"
 LOCAL_ISSUER = "crew"
 PROVIDER_SSM = "ssm"
 SSM_ISSUER = "crew"
+PROVIDER_MEMBER = "account"
+MEMBER_ISSUER = "crew"
 #: A person the Kiro relay verified: keyed by their Kiro user ID.
 PROVIDER_KIRO = "kiro"
 KIRO_ISSUER = "kiro-relay"
@@ -164,6 +170,29 @@ def ssm_principal(invite_id: str, alias: str = "") -> Principal:
         subject=subject,
         provenance=Provenance.SSM_INVITE,
         display=DisplaySnapshot(name=(alias.strip() or subject)[:128], login=""),
+    )
+
+
+def member_principal(member_id: str, display_name: str = "", username: str = "") -> Principal:
+    """The principal of a person signed in with a member account.
+
+    Keyed by the account's member id, which never changes: a reverse proxy in front
+    of the member listener proves nothing about the caller, so the account names
+    them. The display name is the label the owner gave the join link. The username
+    is display only and never reaches an id.
+    """
+    subject = member_id.strip()
+    return Principal(
+        id=principal_id_for(PROVIDER_MEMBER, MEMBER_ISSUER, subject),
+        kind=PrincipalKind.HUMAN,
+        provider=PROVIDER_MEMBER,
+        issuer=MEMBER_ISSUER,
+        subject=subject,
+        provenance=Provenance.MEMBER_ACCOUNT,
+        display=DisplaySnapshot(
+            name=(display_name.strip() or username.strip() or subject)[:128],
+            login=username.strip()[:128],
+        ),
     )
 
 
@@ -415,6 +444,19 @@ async def _derive_actor(
         request_id = uuid.uuid4().hex
         return ActorContext(
             principal=ssm_principal(guest.invite_id, guest.alias),
+            request_id=request_id,
+            transport=_transport_of(request),
+            correlation_id=_correlation_of(request, request_id),
+            auth=_auth_snapshot(request, ""),
+        )
+    member = request.get(MEMBER_GUEST_REQUEST_KEY)
+    if not internal and not app and isinstance(member, MemberGuest):
+        # The member listener's gate already admitted this session; a member
+        # request is never derived from its loopback address or a token subject.
+        request[DEVICE_REQUEST_KEY] = f"account:{member.member_id}"
+        request_id = uuid.uuid4().hex
+        return ActorContext(
+            principal=member_principal(member.member_id, member.display_name, member.username),
             request_id=request_id,
             transport=_transport_of(request),
             correlation_id=_correlation_of(request, request_id),

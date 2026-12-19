@@ -11859,6 +11859,9 @@
           "tailnet_direct": false,
           "ssm": false,
           "ssm_port": 5477,
+          "members": false,
+          "members_port": 5478,
+          "members_public_origin": "",
           "typing_idle_seconds": 10
         },
         "restore_sessions": false,
@@ -12169,6 +12172,9 @@
         "tailnet_direct": false,
         "ssm": false,
         "ssm_port": 5477,
+        "members": false,
+        "members_port": 5478,
+        "members_public_origin": "",
         "typing_idle_seconds": 10
       },
       "requiresRestart": true
@@ -12286,6 +12292,51 @@
       "hasChildren": false,
       "enumValues": null,
       "defaultValue": 5477,
+      "requiresRestart": true
+    },
+    {
+      "path": "dashboard.shared_crew.members",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "label": "Member Accounts",
+      "help": "Off by default. On: also listen on 127.0.0.1 at the member port, for teammates who reach this machine through a reverse proxy you run (Caddy, nginx) that terminates HTTPS. People get in with a username and password they set from a one-time join link the owner makes, and this port never treats a connection as the owner. A value that is not true or false reads as off. Needs Shared Crew turned on in Feature Previews; without it this reads as its default.",
+      "hasChildren": false,
+      "enumValues": null,
+      "defaultValue": false,
+      "requiresRestart": true
+    },
+    {
+      "path": "dashboard.shared_crew.members_port",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "label": "Member Port",
+      "help": "Loopback port the member listener binds, 1024 to 65535. Point the reverse proxy here. It is separate from the dashboard port so a proxied connection is never mistaken for a local one. Needs Shared Crew turned on in Feature Previews; without it this reads as its default.",
+      "hasChildren": false,
+      "enumValues": null,
+      "defaultValue": 5478,
+      "requiresRestart": true
+    },
+    {
+      "path": "dashboard.shared_crew.members_public_origin",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "label": "Member Public Address",
+      "help": "The address teammates open, as the reverse proxy serves it, such as https://crew.example.com. Join links use it, and only requests on the member port may name it as their Host and Origin. Empty: only http://localhost:<member port> works. A value that is not an https origin (or http on localhost) reads as empty. Needs Shared Crew turned on in Feature Previews; without it this reads as its default.",
+      "hasChildren": false,
+      "enumValues": null,
+      "defaultValue": "",
       "requiresRestart": true
     },
     {

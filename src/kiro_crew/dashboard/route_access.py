@@ -775,6 +775,27 @@ ROUTES: Final[dict[tuple[str, str], RouteAccess]] = {
     ("PUT", "/api/slack/shared-access/users/{user_id}"): RouteAccess(
         "slack.shared_access.set_person", UNSTABLE
     ),
+    # Member accounts (shared_crew/routes_members.py): the Crew owner only, through the
+    # invite routes' owner gate; 404 without the Shared Crew preview.
+    ("GET", "/api/shared-crew/members"): RouteAccess("shared_crew.member.list", UNSTABLE),
+    ("POST", "/api/shared-crew/members/invites"): RouteAccess(
+        "shared_crew.member.invite.create", UNSTABLE
+    ),
+    ("DELETE", "/api/shared-crew/members/invites/{invite_id}"): RouteAccess(
+        "shared_crew.member.invite.revoke", UNSTABLE
+    ),
+    ("POST", "/api/shared-crew/members/{member_id}/disable"): RouteAccess(
+        "shared_crew.member.disable", UNSTABLE
+    ),
+    ("POST", "/api/shared-crew/members/{member_id}/enable"): RouteAccess(
+        "shared_crew.member.enable", UNSTABLE
+    ),
+    ("POST", "/api/shared-crew/members/{member_id}/password"): RouteAccess(
+        "shared_crew.member.password.reset", UNSTABLE
+    ),
+    ("DELETE", "/api/shared-crew/members/{member_id}"): RouteAccess(
+        "shared_crew.member.delete", UNSTABLE
+    ),
 }
 
 

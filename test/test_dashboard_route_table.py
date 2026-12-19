@@ -168,6 +168,7 @@ def test_shared_crew_slice_matches_each_lane_registrar() -> None:
         routes_collab,
         routes_identity,
         routes_invites,
+        routes_members,
         routes_people,
         routes_preview,
         routes_ssm,
@@ -195,6 +196,7 @@ def test_shared_crew_slice_matches_each_lane_registrar() -> None:
         routes_ssm.register,
         routes_access.register,
         routes_people.register,
+        routes_members.register,
     )
 
 

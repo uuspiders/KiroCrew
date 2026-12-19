@@ -23,8 +23,18 @@ import pytest
 from aiohttp.test_utils import make_mocked_request
 from source_corpus import untraced
 
-from kiro_crew.dashboard.origin import is_direct_local_request, is_ssm_request
-from kiro_crew.shared_crew.contracts import SSM_GUEST_REQUEST_KEY, SSM_REQUEST_KEY
+from kiro_crew.dashboard.origin import (
+    is_direct_local_request,
+    is_listener_guest_request,
+    is_ssm_request,
+)
+from kiro_crew.shared_crew.contracts import (
+    MEMBER_GUEST_REQUEST_KEY,
+    MEMBER_REQUEST_KEY,
+    SSM_GUEST_REQUEST_KEY,
+    SSM_REQUEST_KEY,
+    MemberGuest,
+)
 from kiro_crew.shared_crew.ssm_invites import SsmGuest
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "kiro_crew"
@@ -57,6 +67,17 @@ def test_an_ssm_request_is_never_direct_local(marker: dict[str, object]) -> None
     assert is_direct_local_request(req) is False
 
 
+@pytest.mark.parametrize(
+    "marker",
+    [{MEMBER_REQUEST_KEY: True}, {MEMBER_GUEST_REQUEST_KEY: MemberGuest("abc123", "dana", "Dana")}],
+    ids=["admitted-mark", "guest-mark"],
+)
+def test_a_member_request_is_never_direct_local(marker: dict[str, object]) -> None:
+    req = _request(**marker)
+    assert is_listener_guest_request(req) is True
+    assert is_direct_local_request(req) is False
+
+
 def test_the_marker_keys_are_the_ones_the_gate_sets() -> None:
     from kiro_crew.dashboard import ssm_gate
 
@@ -72,6 +93,7 @@ def test_the_raw_loopback_checks_on_update_and_frame_routes_refuse_an_ssm_reques
     assert _loopback_peer(_request(**{SSM_REQUEST_KEY: True})) is False
     # Even an internal-auth mark does not rescue a request the SSM gate admitted.
     assert _loopback_peer(_request(**{SSM_REQUEST_KEY: True, "internal_auth": True})) is False
+    assert _loopback_peer(_request(**{MEMBER_REQUEST_KEY: True, "internal_auth": True})) is False
 
 
 def test_an_ssm_request_mints_no_bearer_link() -> None:
@@ -80,7 +102,12 @@ def test_an_ssm_request_mints_no_bearer_link() -> None:
 
     plain = _request(auth_token="")
     assert _caller_bounds(plain)[1] > 0
-    for marker in ({SSM_REQUEST_KEY: True}, {SSM_GUEST_REQUEST_KEY: SsmGuest("abc123", "Dana")}):
+    for marker in (
+        {SSM_REQUEST_KEY: True},
+        {SSM_GUEST_REQUEST_KEY: SsmGuest("abc123", "Dana")},
+        {MEMBER_REQUEST_KEY: True},
+        {MEMBER_GUEST_REQUEST_KEY: MemberGuest("abc123", "dana", "Dana")},
+    ):
         assert _caller_bounds(_request(auth_token="", **marker)) == ({"no_refresh": "1"}, 0)
 
 
@@ -210,7 +237,13 @@ def test_the_raw_sites_that_grant_something_read_the_marker_or_a_secret() -> Non
         "dashboard/handlers/updates_channel.py",
         "dashboard/handlers/updates_step_up.py",
     }
-    tokens = ("internal_auth", "X-Local-Secret", "is_ssm_request", "local_secret")
+    tokens = (
+        "internal_auth",
+        "X-Local-Secret",
+        "is_ssm_request",
+        "is_listener_guest_request",
+        "local_secret",
+    )
     for rel in needs_secret_or_marker:
         text = (SRC / rel).read_text(encoding="utf-8")
         assert any(token in text for token in tokens), rel

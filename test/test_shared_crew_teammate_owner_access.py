@@ -36,10 +36,13 @@ from kiro_crew.dashboard.state import SlotOrigin
 from kiro_crew.shared_crew import owner, people
 from kiro_crew.shared_crew.contracts import (
     ACTOR_REQUEST_KEY,
+    MEMBER_GUEST_REQUEST_KEY,
+    MEMBER_REQUEST_KEY,
     SSM_GUEST_REQUEST_KEY,
     SSM_REQUEST_KEY,
     ActorContext,
     DisplaySnapshot,
+    MemberGuest,
     Principal,
     PrincipalKind,
     Provenance,
@@ -47,7 +50,12 @@ from kiro_crew.shared_crew.contracts import (
     Transport,
     principal_id_for,
 )
-from kiro_crew.shared_crew.identity import KIRO_ISSUER, PROVIDER_KIRO, ssm_principal
+from kiro_crew.shared_crew.identity import (
+    KIRO_ISSUER,
+    PROVIDER_KIRO,
+    member_principal,
+    ssm_principal,
+)
 from kiro_crew.shared_crew.teammate_access import (
     TERMINAL_PATH_PREFIXES,
     is_admission_config_key,
@@ -63,7 +71,8 @@ INVITE = "b0ae764d1587"
 GUEST_USER = f"ssm:{INVITE}"
 SLOT = "guest-session"
 ANA = "kiro-user.teammate-ana-0002"
-TEAMMATES = ("ssm", "tailscale", "relay")
+MEMBER = "4c1d2e3f4a5b"
+TEAMMATES = ("ssm", "member", "tailscale", "relay")
 SRC = Path(__file__).resolve().parents[1] / "src" / "kiro_crew"
 
 
@@ -127,6 +136,11 @@ def _publish(request: Any, who: str) -> None:
         request[SSM_REQUEST_KEY] = True
         request[SSM_GUEST_REQUEST_KEY] = SsmGuest(invite_id=INVITE, alias="Sam")
         principal = ssm_principal(INVITE, "Sam")
+    elif who == "member":
+        request["user"] = f"account:{MEMBER}"
+        request[MEMBER_REQUEST_KEY] = True
+        request[MEMBER_GUEST_REQUEST_KEY] = MemberGuest(MEMBER, "dana", "Dana")
+        principal = member_principal(MEMBER, "Dana", "dana")
     elif who == "tailscale":
         request["user"] = "tailnet:uid:42"
         request["auth_tailnet_direct"] = True
@@ -297,6 +311,9 @@ def test_a_teammate_reads_the_remote_access_state(who: str) -> None:
     [
         "dashboard.shared_crew.ssm",
         "dashboard.shared_crew.ssm_port",
+        "dashboard.shared_crew.members",
+        "dashboard.shared_crew.members_port",
+        "dashboard.shared_crew.members_public_origin",
         "dashboard.entry_port",
         "dashboard.shared_crew.tailnet_direct",
         "dashboard.tailscale.trust_identity",
@@ -808,3 +825,33 @@ async def test_the_machine_owner_changes_a_team_crew_note(
         resp = await client.request(method, path, json={"ts": "2"})
         assert resp.status == 200, await resp.text()
         assert (await resp.json())["ok"] is True
+
+
+def test_nobody_is_a_member_with_the_shared_crew_preview_off(_floor_monkeypatch) -> None:
+    from kiro_crew.shared_crew.teammate_access import is_member_guest_request
+
+    _floor_monkeypatch.delenv("KIROCREW_SHARED_CREW_PREVIEW", raising=False)
+    _floor_monkeypatch.setattr("kiro_crew.shared_crew.preview.snapshot_at_start", lambda: False)
+    request = _request("member")
+    assert not is_member_guest_request(request)
+    assert not is_owner_dashboard_request(request)
+
+
+def test_a_member_principal_without_the_gates_mark_is_not_a_teammate() -> None:
+    request = _request("member")
+    del request[MEMBER_GUEST_REQUEST_KEY]
+    assert not is_shared_crew_teammate(request)
+
+
+def test_a_member_mark_naming_another_member_is_not_a_teammate() -> None:
+    request = _request("member")
+    request[MEMBER_GUEST_REQUEST_KEY] = MemberGuest("0000aaaa1111", "eve", "Eve")
+    assert not is_shared_crew_teammate(request)
+
+
+@pytest.mark.parametrize("who", TEAMMATES)
+@pytest.mark.parametrize(
+    "path", ["/api/computer-use/live", "/api/computer-use/desktop-agent", "/api/memory/kiro"]
+)
+def test_private_host_routes_stay_owner_only(who: str, path: str) -> None:
+    assert not is_owner_dashboard_request(_request(who, path))

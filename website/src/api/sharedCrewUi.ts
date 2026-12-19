@@ -148,7 +148,7 @@ export function someoneJoined(rows: readonly PeopleRow[] | null | undefined): bo
   return (rows ?? []).some(row => !row.is_owner && !isUnknownPrincipal(row.principal) && (row.sources ?? []).includes('observed'))
 }
 
-export type PersonSource = 'tailscale' | 'ssm' | 'organization' | 'kiro_login'
+export type PersonSource = 'tailscale' | 'ssm' | 'member' | 'organization' | 'kiro_login'
 
 /** The connection source a People row came in through, for its chip: read from
  *  the provenance the server derived, then from the row's own sources. A person
@@ -160,6 +160,7 @@ export function personSource(row: PeopleRow, fallback: PersonSource | null = nul
   const p = row.provenance ?? ''
   if (p === 'kiro_relay') return 'kiro_login'
   if (p === 'ssm_invite') return 'ssm'
+  if (p === 'member_account') return 'member'
   if (p.startsWith('tailscale_') || (row.sources ?? []).includes('tailscale_share')) return 'tailscale'
   if ((row.sources ?? []).includes('directory')) return 'organization'
   if (p === 'local_operator') return null

@@ -12,6 +12,7 @@ An owner of the :mod:`kiro_crew.config.sections` facade; it never imports the fa
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +25,7 @@ SHARED_CREW_BOUNDS: dict[str, tuple[int, int]] = {
     "crew_concurrency": (0, 1024),
     "typing_idle_seconds": (3, 60),
     "ssm_port": (1024, 65535),
+    "members_port": (1024, 65535),
 }
 
 
@@ -121,6 +123,42 @@ class SharedCrewConfig:
             restart=True,
         ),
     )
+    members: bool = field(
+        default=False,
+        metadata=_meta(
+            "Member Accounts",
+            "Off by default. On: also listen on 127.0.0.1 at the member port, for "
+            "teammates who reach this machine through a reverse proxy you run "
+            "(Caddy, nginx) that terminates HTTPS. People get in with a username "
+            "and password they set from a one-time join link the owner makes, and "
+            "this port never treats a connection as the owner. A value that is not "
+            "true or false reads as off." + SHARED_CREW_NEEDS_PREVIEW_HELP,
+            restart=True,
+        ),
+    )
+    members_port: int = field(
+        default=5478,
+        metadata=_meta(
+            "Member Port",
+            "Loopback port the member listener binds, 1024 to 65535. Point the "
+            "reverse proxy here. It is separate from the dashboard port so a "
+            "proxied connection is never mistaken for a local one."
+            + SHARED_CREW_NEEDS_PREVIEW_HELP,
+            restart=True,
+        ),
+    )
+    members_public_origin: str = field(
+        default="",
+        metadata=_meta(
+            "Member Public Address",
+            "The address teammates open, as the reverse proxy serves it, such as "
+            "https://crew.example.com. Join links use it, and only requests on the "
+            "member port may name it as their Host and Origin. Empty: only "
+            "http://localhost:<member port> works. A value that is not an https "
+            "origin (or http on localhost) reads as empty." + SHARED_CREW_NEEDS_PREVIEW_HELP,
+            restart=True,
+        ),
+    )
     typing_idle_seconds: int = field(
         default=10,
         metadata=_meta(
@@ -158,14 +196,44 @@ CREW_CPU_QUOTA_PERCENT = 2400
 SHARED_CREW_FLAGS = ("admission_enabled", "containment_enabled", "hard_limits")
 #: Flags that widen what can reach this machine. A value that is not a boolean
 #: reads as False, so a typo can only narrow exposure.
-SHARED_CREW_EXPOSURE_FLAGS = ("tailnet_direct", "ssm")
+SHARED_CREW_EXPOSURE_FLAGS = ("tailnet_direct", "ssm", "members")
+
+#: An origin a browser sends: scheme, a DNS name or IPv4 literal, an optional port.
+_PUBLIC_ORIGIN_RE = re.compile(
+    r"\Ahttps?://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+    r"(?::[0-9]{1,5})?\Z"
+)
+
+
+def public_origin_from(raw: object) -> str:
+    """*raw* as a lowercase ``scheme://host[:port]`` origin, else ``""``.
+
+    Only ``https`` names another machine; ``http`` is accepted for ``localhost`` and
+    ``127.0.0.1`` alone. A path, query, user info, trailing slash aside, or any other
+    shape reads as empty, so a hand edit can only narrow which ``Host`` the member
+    port accepts.
+    """
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip().lower().rstrip("/")
+    if not _PUBLIC_ORIGIN_RE.fullmatch(text):
+        return ""
+    port = text.rsplit(":", 1)[1] if text.count(":") == 2 else ""
+    if port and not 1 <= int(port) <= 65535:
+        return ""
+    host = text.split("://", 1)[1].rsplit(":", 1)[0] if port else text.split("://", 1)[1]
+    if text.startswith("http://") and host not in ("localhost", "127.0.0.1"):
+        # Members sign in with a password over this address: plain HTTP is for a
+        # proxy tried out on this machine only, never for a name others reach.
+        return ""
+    return text
 
 
 def shared_crew_config_from(raw: object) -> SharedCrewConfig:
     """Build a bounded :class:`SharedCrewConfig` from a raw ``dashboard.shared_crew`` value.
 
     A non-object reads as every default. A wrong-typed key reads as its default,
-    except the exposure switches ``tailnet_direct`` and ``ssm``, which read as off. An out-of-range
+    except the exposure switches ``tailnet_direct``, ``ssm`` and ``members``, which read as off. An out-of-range
     integer is clamped into :data:`SHARED_CREW_BOUNDS`, so a hand edit can narrow
     or widen a limit but never disable one.
     """
@@ -194,6 +262,13 @@ def shared_crew_config_from(raw: object) -> SharedCrewConfig:
     for name in SHARED_CREW_BOUNDS:
         lo, hi = SHARED_CREW_BOUNDS[name]
         values[name] = section.read(name, _safe_int, lo, hi)
+    origin = data.get("members_public_origin", "")
+    values["members_public_origin"] = public_origin_from(origin)
+    if origin and not values["members_public_origin"]:
+        _warn_agent_field_once(
+            "config: 'dashboard.shared_crew.members_public_origin' is not an https "
+            "origin (or http on localhost); reading it as empty"
+        )
     return SharedCrewConfig(**values)
 
 
@@ -314,5 +389,6 @@ __all__ = [
     "SharedCrewConfig",
     "effective_limits",
     "load_shared_crew_config",
+    "public_origin_from",
     "shared_crew_config_from",
 ]

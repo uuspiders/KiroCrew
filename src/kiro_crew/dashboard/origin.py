@@ -30,7 +30,7 @@ import re
 # helpers in ``urls``.
 import socket  # noqa: F401
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 # Re-exported so every name this module owns stays importable from it.
 from kiro_crew.dashboard.urls import (  # noqa: F401
@@ -60,7 +60,14 @@ from kiro_crew.dashboard.urls import (  # noqa: F401
     should_canonicalize_host,
 )
 from kiro_crew.shared_crew import access
-from kiro_crew.shared_crew.contracts import SSM_GUEST_REQUEST_KEY, SSM_REQUEST_KEY, SsmGuest
+from kiro_crew.shared_crew.contracts import (
+    MEMBER_GUEST_REQUEST_KEY,
+    MEMBER_REQUEST_KEY,
+    SSM_GUEST_REQUEST_KEY,
+    SSM_REQUEST_KEY,
+    MemberGuest,
+    SsmGuest,
+)
 
 if TYPE_CHECKING:  # aiohttp is needed for annotations only
     import asyncio
@@ -105,6 +112,48 @@ def is_ssm_request(request: web.Request) -> bool:
     if read is None:
         return False
     return read(SSM_REQUEST_KEY) is True or isinstance(read(SSM_GUEST_REQUEST_KEY), SsmGuest)
+
+
+def is_member_request(request: web.Request) -> bool:
+    """Whether the member listener admitted *request* (``dashboard.member_gate``).
+
+    The reverse proxy in front of the member port connects from loopback, so, as for
+    an SSM request, no peer-address test may trust such a request as local.
+    """
+    read = getattr(request, "get", None)
+    if read is None:
+        return False
+    return read(MEMBER_REQUEST_KEY) is True or isinstance(
+        read(MEMBER_GUEST_REQUEST_KEY), MemberGuest
+    )
+
+
+def is_listener_guest_request(request: web.Request) -> bool:
+    """Whether a guest listener (SSM or member) admitted *request*: never this machine's user."""
+    return is_ssm_request(request) or is_member_request(request)
+
+
+#: aiohttp app key of the member listener's gate holder (``member_gate.APP_KEY``).
+MEMBER_GATE_APP_KEY = "member_gate_ref"
+
+
+def member_gate_for(request: web.Request) -> Any:
+    """The member listener's gate when *request* arrived on its port, else ``None``.
+
+    Read from the socket, so it answers before the gate has judged the request: the
+    layers outer to token auth (the web origin routers, the host canonicalization,
+    the ``Host`` barrier, CSRF) ask it.
+    """
+    app = getattr(request, "app", None)
+    holder = app.get(MEMBER_GATE_APP_KEY) if app is not None else None
+    gate = getattr(holder, "gate", None)
+    if gate is None:
+        return None
+    try:
+        # ``is True``: a stand-in app (a test double) answers anything else.
+        return gate if gate.owns(request) is True else None
+    except Exception:  # noqa: BLE001 - an unreadable socket is not the member port
+        return None
 
 
 #: Request key the entry gate sets on a request that arrived on the entry port
@@ -159,7 +208,7 @@ def is_direct_local_request(request: web.Request) -> bool:
     headers. Hosted/multi-user deployments should force read-only via a
     server-side policy regardless of request origin.
     """
-    if is_ssm_request(request) or is_entry_request(request):
+    if is_listener_guest_request(request) or is_entry_request(request):
         return False
     if not is_loopback(request.remote or ""):
         return False
@@ -187,7 +236,7 @@ def is_host_forwarded_request(request: web.Request) -> bool:
     For app web origins only. The secret-reveal and config-write gates keep
     :func:`is_direct_local_request`.
     """
-    if is_ssm_request(request) or is_entry_request(request):
+    if is_listener_guest_request(request) or is_entry_request(request):
         return False
     if any(h in request.headers for h in _PROXY_FORWARD_HEADERS):
         return False
@@ -241,7 +290,7 @@ def is_proxied_request(request: web.Request) -> bool:
     ``True`` whatever headers the person's client sent. So is a request that arrived
     on the entry port: every caller behind the proxy presents the proxy's address.
     """
-    if is_entry_request(request):
+    if is_entry_request(request) or is_member_request(request):
         return True
     # Imported here, not at module level: the relay package reads the prefix from
     # ``relay_headers``, which imports aiohttp, and this module is on the slim MCP
@@ -518,9 +567,21 @@ def check_origin(
     """
     allowed: set[str] = request.app["allowed_origins"]
     allowed = allowed | _ssm_origins_for(request) if "ssm_gate_ref" in request.app else allowed
+    member_gate = member_gate_for(request)
+    if member_gate is not None:
+        # The member port serves its own origins and no other: every request on it
+        # comes through the owner's reverse proxy, so the dashboard's set never applies.
+        holder = request.app.get(MEMBER_GATE_APP_KEY)
+        allowed = set() if getattr(holder, "withdrawn", False) else member_gate.origins()
     origin = request.headers.get("Origin") or ""
     if not origin and fallback_header:
         origin = request.headers.get(fallback_header, "")
+    if not origin and member_gate is not None:
+        # The proxy connects from loopback, so the loopback carve-out below would
+        # trust any caller behind it. A browser always sends Origin on a write.
+        if require:
+            _log_origin_refusal(request, "no Origin header on the member port", "")
+        return not require
     if not origin:
         # No Origin header: trust loopback and the dashboard's own unix
         # socket (local processes like mcp-core and doctor send no Origin;
@@ -636,6 +697,14 @@ def check_host(request: web.Request) -> bool:
         # startup before this middleware runs, so this only fires on a bug.
         return False
     raw_host = request.headers.get("Host", "")
+    member_gate = member_gate_for(request)
+    if member_gate is not None:
+        # The member port answers to its own names only, the public one the owner
+        # configured and its loopback ones, never the dashboard's.
+        member_parts = _split_authority(raw_host) if raw_host else None
+        if member_parts is None:
+            return False
+        return _canonical_host(member_parts[0]) in {_canonical_host(h) for h in member_gate.hosts()}
     if not raw_host:
         # No Host header: positively confirm a loopback origin (local IPC) rather
         # than blanket-allowing. A headerless request from a non-loopback remote
@@ -701,6 +770,32 @@ def withdraw_refused_origins(app: web.Application, loop: asyncio.AbstractEventLo
         # before it records the host, so the read above can trail the set.
         loop.call_soon_threadsafe(lambda: allowed.difference_update(refused - kept()))
     _withdraw_ssm_origins(app, loop)
+    _withdraw_member_origins(app, loop)
+
+
+def _withdraw_member_origins(app: web.Application, loop: asyncio.AbstractEventLoop) -> None:
+    """Stop trusting the member listener's origins once the live policy refuses one.
+
+    As for the SSM listener: the gate stays, so a request on the member port is still
+    judged by it, and :func:`check_origin` then trusts no origin there and the owner
+    routes answer 404 (``routes_members.governed``). One way, until a restart.
+    """
+    holder = app.get(MEMBER_GATE_APP_KEY)
+    gate = getattr(holder, "gate", None)
+    if gate is None or holder.withdrawn:
+        return
+    refused = sorted(
+        o
+        for o in gate.origins()
+        if not origin_permitted(o) and not origin_permitted(o, audit_tool="member_listener")
+    )
+    if refused:
+        logger.warning(
+            "member listener origins no longer permitted by governance (dashboard_origins), "
+            "withdrawn: %s",
+            ", ".join(refused),
+        )
+        loop.call_soon_threadsafe(setattr, holder, "withdrawn", True)
 
 
 def _withdraw_ssm_origins(app: web.Application, loop: asyncio.AbstractEventLoop) -> None:

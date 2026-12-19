@@ -303,13 +303,14 @@ _VIA_BY_PROVENANCE = {
     Provenance.TAILSCALE_DIRECT: "tailscale",
     Provenance.TAILSCALE_LISTENER: "tailscale",
     Provenance.SSM_INVITE: "ssm",
+    Provenance.MEMBER_ACCOUNT: "member",
     Provenance.LOCAL_OPERATOR: "local",
 }
 
 
 def viewer_via(viewer: Principal) -> str:
     """The path *viewer* reached this Crew on: ``kiro_login``, ``tailscale``,
-    ``ssm``, ``local`` or ``unknown``."""
+    ``ssm``, ``member``, ``local`` or ``unknown``."""
     return _VIA_BY_PROVENANCE.get(viewer.provenance, "unknown")
 
 

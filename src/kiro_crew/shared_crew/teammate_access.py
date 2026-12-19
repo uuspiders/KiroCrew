@@ -3,6 +3,8 @@
 A teammate is a person a sharing path admitted by its own check:
 
 * an SSM invite guest on the Session Manager listener (:func:`is_ssm_guest_request`);
+* a member signed in with a member account on the member listener
+  (:func:`is_member_guest_request`);
 * a team Crew teammate the Kiro relay verified and this Crew's relay client handed
   over (``routes_identity._relay_teammate``);
 * a collaborator a Tailscale membership boundary admitted: the direct tailnet
@@ -51,11 +53,11 @@ owner's OFF covers only what the owner alone sees), so the redaction audience as
 teammate's owner socket carries :data:`TEAMMATE_WS_FLAG`.
 
 A teammate keeps their own identity: ``request["user"]`` stays their subject
-(``ssm:<invite>``, ``relay:<id>``, ``tailnet:uid:<id>``) and the published actor
+(``ssm:<invite>``, ``account:<id>``, ``relay:<id>``, ``tailnet:uid:<id>``) and the published actor
 stays their principal, so every audit row and attribution names them, never the
 owner. A Slack, Telegram, Teams or Webex allowlist link, an app token, an internal
 caller, a widened-bind tailnet peer (attribution only) and an Unknown actor are not
-teammates. The SSM and Tailscale paths exist only while the Shared Crew preview is
+teammates. The SSM, member and Tailscale paths exist only while the Shared Crew preview is
 on; a relay teammate is the team Crew's own access path, granted by the control
 plane, and is admitted as its other routes admit it.
 """
@@ -79,6 +81,8 @@ __all__ = [
     "is_admission_config_key",
     "is_owner_only_for_teammates",
     "is_shared_crew_teammate",
+    "is_listener_guest_teammate",
+    "is_member_guest_request",
     "is_ssm_guest_request",
     "is_terminal_request",
     "teammate_passes_owner_gate",
@@ -243,6 +247,51 @@ def is_ssm_guest_request(request: Any) -> bool:
     return preview_enabled()
 
 
+def is_member_guest_request(request: Any) -> bool:
+    """Whether *request* is a person signed in with a member account.
+
+    Read from the claims the member gate and the auth middleware publish, never a
+    header: the gate's ``MemberGuest`` mark, an empty ``app`` claim on a
+    dashboard-user session, and an actor whose principal is the ``member_account``
+    person for that same member. App tokens and internal callers never are.
+    """
+    from kiro_crew.shared_crew.contracts import (
+        ACTOR_REQUEST_KEY,
+        MEMBER_GUEST_REQUEST_KEY,
+        ActorContext,
+        MemberGuest,
+        PrincipalKind,
+        Provenance,
+    )
+    from kiro_crew.shared_crew.identity import PROVIDER_MEMBER
+    from kiro_crew.shared_crew.preview import preview_enabled
+
+    getter = getattr(request, "get", None)
+    if not callable(getter) or not _dashboard_user_session(getter):
+        return False
+    guest = getter(MEMBER_GUEST_REQUEST_KEY)
+    if not isinstance(guest, MemberGuest):
+        return False
+    actor = getter(ACTOR_REQUEST_KEY)
+    if not isinstance(actor, ActorContext):
+        return False
+    principal = actor.principal
+    if (
+        principal.is_unknown
+        or principal.kind is not PrincipalKind.HUMAN
+        or principal.provider != PROVIDER_MEMBER
+        or principal.provenance is not Provenance.MEMBER_ACCOUNT
+        or principal.subject != guest.member_id.strip()
+    ):
+        return False
+    return preview_enabled()
+
+
+def is_listener_guest_teammate(request: Any) -> bool:
+    """Whether *request* is an SSM invite guest or a member on their own session."""
+    return is_ssm_guest_request(request) or is_member_guest_request(request)
+
+
 def _tailnet_collaborator(getter: Any) -> bool:
     """A person a Tailscale membership boundary admitted, on their own session."""
     from kiro_crew.shared_crew.collaborators import is_collaborator_actor
@@ -270,7 +319,7 @@ def is_shared_crew_teammate(request: Any) -> bool:
 
     if is_host_owner_dashboard_request(request):
         return False
-    if is_ssm_guest_request(request):
+    if is_listener_guest_teammate(request):
         return True
     from kiro_crew.shared_crew.routes_identity import _relay_teammate
 

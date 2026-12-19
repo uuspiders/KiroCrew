@@ -14,13 +14,10 @@ and the existing dashboard auth in `dashboard.token_auth`, including the direct
 tailnet listener's `whois` (section 2, Who gets in), decide who may connect;
 Shared Crew never admits a request auth refused, and never refuses one auth admitted
 because an identity lookup failed. Every authorized collaborator has the same
-application rights. There are no roles and no per-session ACLs. The one in-Crew
-membership action is the owner's Tailscale invite (§2 Tailscale invites), which
-shares this machine through Tailscale and admits the login that accepted, in
-Tailscale mode only. Tailscale is the only access authority: Crew approves nobody
-and nobody types the set of people who get in. The AWS SSM link is the one other path:
-Session Manager proves nothing about the person to the gateway, so there the
-owner's invite is the credential (§2 AWS SSM invites).
+application rights. There are no roles and no per-session ACLs. The owner can invite a teammate through Tailscale, where the tailnet proves
+the login, or issue an SSM invite, where the invite is the credential. On the
+optional member listener an invitation creates a local account. The dashboard
+gate verifies its session before Shared Crew attributes work to that person.
 
 No permission scoping in this release: every collaborator a Crew admits has the same
 rights, and no code path reads a role or an ACL.
@@ -127,6 +124,7 @@ Evidence, strongest first (`identity.derive_principal`):
 | Tailnet peer on the direct tailnet listener, admitted by daemon `whois` of its own TCP `ip:port` (`tailnet_direct.DirectGate`) | `human` keyed by tailnet login (the stable user id is an alias); `machine` keyed by node for a tagged node | `tailscale_listener` |
 | Tailnet peer reaching a widened bind on its tailnet address, no forwarding header, resolved by daemon `whois` of the socket address (`tailnet.resolve_direct_peer`) | `human` keyed by tailnet login; `machine` keyed by node | `tailscale_direct` |
 | A request on the SSM listener's loopback port, admitted by a Crew invite (`dashboard.ssm_gate`) | `human` keyed by the invite id | `ssm_invite` |
+| A request on the member listener's loopback port, admitted by a member session (`dashboard.member_gate`) | `human` under provider `account`, keyed by the member id | `member_account` |
 | Loopback socket with no forwarding header at all | `human`, the local operator, keyed by the token subject; labelled `owner.owner_name` when the subject is one of the owner's (see Owner label) | `local_operator` |
 | Anything else auth admitted | `Principal.unknown()` | `none` |
 
@@ -1078,6 +1076,148 @@ copy it) with Revoke; once `joined` and the person has a row, the row carries th
 Remove button (`ssmInviteFor`; the one `RevokeControl`, worded the same for both transports). A joined invite whose person this gateway has not seen since
 it started stays listed so it can still be revoked. The invite message ends with the
 guide link.
+
+### Member accounts
+
+A member account is one more ADMISSION channel, not a new permission model. It
+exists for a team that cannot get Tailscale, the Kiro relay or AWS SSM: the only
+thing it adds over those paths is how a person proves who they are (a username and
+password on the member listener, rather than a tailnet login, a relay handover or an
+SSM invite). Once admitted, a member is a teammate like any other —
+`teammate_access.is_member_guest_request` folds it into the same teammate set as
+`ssm`, `tailscale` and `relay`, and every rights decision is then the shared
+`teammate_access` logic, NOT member-specific code. So a member has the owner's
+rights everywhere except the routes `is_owner_only_for_teammates` reserves (the
+Terminal, the credential-minting routes `kiro_relay.limits.remote_route_limit`
+holds, managed environments, the live-target cutover, cron secret grants,
+remote-control-off, channel-connection writes and the admission config keys),
+identically to a Tailscale or SSM teammate. In particular a member cannot open the
+Terminal: `is_owner_only_for_teammates` reads only "is this a teammate" and "is this
+a Terminal route", never which channel the teammate came in on.
+
+The one seam this feature owns is therefore the mapping from a signed-in member to a
+teammate principal (`member_gate`'s published claims →
+`is_member_guest_request` → `member_account` provenance). That seam is the only
+place a defect here could silently promote a member to the local operator and open
+every owner-only route, so it is pinned rather than left to the shared logic:
+`test_shared_crew_teammate_owner_access.py` parametrizes `member` alongside the
+other teammate sources in `TEAMMATES` and asserts a member never passes the owner
+gate on any registered Terminal route, and `test_shared_crew_members.py` covers the
+gate itself. The member count is capped at 64 (and 64 open join links).
+
+Release gate: the same as the SSM listener. Without the preview `members` reads as
+off, the `/api/shared-crew/members` routes answer 404, no member port is bound and
+the boot path imports none of the member modules
+(`test_shared_crew_preview_gate_p2.py`).
+
+For a team that has neither Tailscale, the Kiro relay nor AWS, and no single sign-on:
+the owner runs a reverse proxy (Caddy, nginx) that terminates HTTPS and connects to
+`127.0.0.1:<members_port>`, and each person holds a username and password they chose
+from a one-time join link the owner made. The proxy connects from loopback, the
+shape of the owner's own browser, so the account names the person and the port keeps
+the transport apart from the owner's.
+
+With `dashboard.shared_crew.members` on (default off; only a literal `true`) and a
+gateway that is not headless, the gateway also binds `127.0.0.1:<members_port>`
+(`members_port`, default 5478, 1024 to 65535) after the dashboard port. The
+dashboard port, a running SSM listener's port and the entry port are refused
+(`port_in_use`), and so is a `dashboard_origins` policy that does not name every
+member origin (`governed`, audited as `member_listener`). `members_public_origin` is
+the origin teammates open (`https://crew.example.com`); anything that is not a plain
+`https` origin, or `http` on `localhost`/`127.0.0.1`, reads as empty
+(`sections_shared_crew.public_origin_from`), and
+empty leaves only `http://localhost:<members_port>`. The proxy must target
+`127.0.0.1`, not `localhost`, since only the IPv4 loopback is bound, and must append
+the client to `X-Forwarded-For`.
+
+**The invariant.** A request is a member request because of the local port it
+arrived on (`MemberGate.owns`), never because of anything it says. The gate holder
+sits on the app (`member_gate_ref`) before the middleware chain is built, so every
+layer outer to token auth reads it from the socket (`origin.member_gate_for`): the app
+web origin and relay origin routers refuse the member port (421), the host
+canonicalization never redirects it, the `Host` barrier accepts only the member
+origins' hosts on it (and never the public host on any other port), and the CSRF
+check trusts only the member origins there and drops the loopback no-Origin
+allowance, since every peer on that port is the proxy. `token_auth_middleware` hands
+every such request to `member_gate.admit`:
+
+| Request | Answer |
+|---|---|
+| `X-Internal-Secret`, or a strict internal path | 403 `member_refused` / `internal_path` |
+| `GET`/`POST /join` | the join page; a `POST` with a live link, a valid username and password makes the member and signs them in |
+| `GET`/`POST /login` | the sign-in page; a `POST` with the right password signs in |
+| `POST /logout`, `POST /api/auth/logout` | ends the session and clears the cookie (POST only) |
+| anything else without a live session | 401 `member_refused` / `signed_out`; a browser navigation is sent to `/login` |
+| a live session | admitted |
+
+A dashboard token, cookie or app token on this port means nothing. An admitted
+request is the dashboard user `account:<member id>`, carries `auth_member` and
+`auth_member_guest`, and its actor is `human` with provenance `member_account`
+(`identity.member_principal`; the username is the display login, the owner's label
+the name). `origin.is_member_request` reads the marker, and
+`origin.is_listener_guest_request` (SSM or member) is what the loopback trust sites
+read (`test_ssm_loopback_trust_sites.py`): never direct local, always proxied, and the
+bearer-link mints lend it no lifetime. A member is a teammate
+(`teammate_access.is_member_guest_request`), a collaborator, and `viewer_via` is
+`member`; the owner gate admits them on every route but the owner-only ones, and the
+member routes below hold to the invite routes' owner gate.
+
+**Accounts** (`shared_crew.members`, one store at
+`<data home>/.vault/shared-crew-members/members.json`, owner-only, read once at start).
+A join link is `<invite id>.<secret>`, returned once; it works once, expires after 24
+hours by default (`ttl_hours` 1 to 720), and two joins racing on it admit one. A
+username is 3 to 32 of `a-z 0-9 . _ -`, unique. A password is 12 to 256 characters,
+not a common one, not containing the username, with at least four distinct
+characters; it is stored as `scrypt$n$r$p$salt$digest`
+(`shared_crew.member_passwords`). A session token is 32 random bytes; only its
+SHA-256 is stored, it lasts 20 hours, persists across restarts, and a member holds at
+most 16. The `mc_member_<port>` cookie is `HttpOnly`, `SameSite=Lax` and `Secure`
+when the public origin is `https`. The pages carry `Referrer-Policy: same-origin`: under
+`no-referrer` a browser sends `Origin: null` with their form POST. Disabling, deleting or resetting a member's
+password removes every session they hold; an open request is closed within
+`REVERIFY_SECS` (15 s) and the owner route also closes their dashboard sockets. At
+most 64 members and 64 open links. An unreadable store admits no one and is never
+rewritten from the failed read. Unknown schema versions and malformed row
+collections count as unreadable. An enable request for an already active member
+leaves sessions intact. When disabling or deleting a member succeeds,
+`access_set.set_member_revoked` marks the account principal in the live gateway.
+Admission rechecks that mark before launching queued work. Enabling the account
+clears the mark without restoring sessions. Running tasks are unaffected.
+Sign-in and join forms select Chinese or English from the browser's language
+preferences and default to English.
+
+**Back-off** (`shared_crew.member_throttle`). Wrong passwords count per username and
+per client address (the rightmost `X-Forwarded-For` entry, else the socket peer;
+`X-Real-IP` is never read), in two tables; wrong join links count per address. Past
+five failures a key is locked for 30 s, doubling to 15 minutes. A missing username
+costs one hash, like a wrong password, and both answer the same page. Anyone can lock
+a member's sign-in this way; that is the price of the per-username count.
+
+**Owner routes** (`shared_crew.routes_members`, the invite routes' owner gate; 404
+without the preview or while governance withdrew the member origins):
+`GET /api/shared-crew/members` returns `state`, `reason`, `port`, `public_origin`,
+`url`, `members` (`id`, `username`, `display_name`, `status`, `created_at`,
+`last_login_at`, `sessions`, `principal_id`; never a hash) and `invites` (`id`,
+`display_name`, `created_at`, `expires_at`, `state` open/used/expired, `member_id`).
+`POST .../members/invites {display_name, ttl_hours?}` returns `invite`, the one-time
+`url` and `expires_at`; it needs the listener active (409 `members_not_active`) and
+the first-share acknowledgement (a member or an open link counts as access for it).
+`DELETE .../members/invites/{id}` revokes a link; `POST .../members/{id}/disable`,
+`.../enable`, `.../password {password}` and `DELETE .../members/{id}` manage a member
+and answer `closed_connections` where sessions end. Each writes one SEL
+`shared_crew.member.<op>` record, as do a join and a sign-in. Every member route is
+in the pane relay's credential deny list.
+
+**UI.** Settings > People has a Member accounts section (`MemberAccounts`), shown to
+the owner while the listener is configured: the member address, a name and validity
+(1 hour to 7 days) with **Make join link** behind the first-share confirmation
+(`useFirstShareGate('member')`), the link shown once with Copy, the open links with
+Remove, and each member with Disable or Enable, a password reset and Delete (behind a
+confirm). A member's People row carries the Account chip (`personSource` maps
+`member_account` to `member`) and the sidebar reads "<name> via account". A signed-out
+refusal on the member port carries `X-Member-Sign-In: 1`, and the dashboard's response
+hook (`api/client.isMemberSignedOut`) then sends the browser to `/login`, so an open tab
+whose session the owner ended does not read as an offline gateway.
 
 ## 3. Session attribution and records
 

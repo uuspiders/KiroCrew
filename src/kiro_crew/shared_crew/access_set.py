@@ -55,8 +55,7 @@ class _Unreadable(Exception):
 _LOCK = threading.RLock()
 _STATE: Optional[dict[str, Any]] = None
 _OWNER: dict[str, str] = {"login": "", "user_id": ""}
-#: Principals whose work must not start. Nothing in this build removes a person
-#: (Tailscale does), so it stays empty; admission and the turn gate read it.
+#: Revoked principals for the live queue. Restart retires queued turns.
 _REMOVED: set[str] = set()
 
 #: Seams the tests replace.
@@ -308,11 +307,15 @@ def _audit(operation: str, outcome: str, actor: str) -> None:
 
 
 def nobody_else_has_access() -> bool:
-    """Whether no one but the owner can open this Crew: no tailnet member and no SSM invite."""
-    from kiro_crew.shared_crew import ssm_invites
+    """Whether no one but the owner can open this Crew: no tailnet member, no SSM invite, no member account."""
+    from kiro_crew.shared_crew import members, ssm_invites
 
     snap = tailnet_live_allowlist.snapshot()
-    return (snap is None or snap.others == 0) and not ssm_invites.has_invites()
+    return (
+        (snap is None or snap.others == 0)
+        and not ssm_invites.has_invites()
+        and not members.has_members()
+    )
 
 
 def first_share_acknowledged() -> bool:
@@ -342,6 +345,18 @@ def acknowledge_first_share(actor: str) -> None:
 
 
 # ── principals ──
+
+
+def set_member_revoked(member_id: str, revoked: bool) -> None:
+    """Publish a persisted account change to the admission and turn gates."""
+    from kiro_crew.shared_crew.identity import member_principal
+
+    key = member_principal(member_id).id
+    with _LOCK:
+        if revoked:
+            _REMOVED.add(key)
+        else:
+            _REMOVED.discard(key)
 
 
 def principal_removed(principal_id: str) -> bool:
@@ -402,6 +417,7 @@ __all__ = [
     "owner_login",
     "principal_ids_for",
     "principal_removed",
+    "set_member_revoked",
     "rebuild",
     "require_first_share_ack",
     "set_owner",

@@ -22,6 +22,7 @@ import { TeamConfigInvalid } from './PeopleModes'
 import { PeopleAdvanced } from './PeopleAdvanced'
 import { PeopleList, PersonalWaiting, useOwnerRead } from './PeopleCrew'
 import { PeopleSources } from './PeopleSources'
+import { MemberAccounts } from './MemberAccounts'
 import { connectionSources, effectiveMode, rowSourceFallback } from '../../api/sharedCrewMode'
 import { useSharedCrewCapabilities, useSharedCrewMode, useSharedCrewPeople, useViewerIsNotOwner } from '../../hooks/sharedCrew/useSharedCrew'
 import { i18nT } from '../../i18n/t'
@@ -94,6 +95,7 @@ function PeopleContent({ capabilities, data, modeData }: {
         <div className="flex flex-col gap-4" data-testid="people-personal">
           {sources}
           <PersonalWaiting />
+          <MemberAccounts />
           {ownerRead && <PeopleAdvanced />}
         </div>
       )
@@ -112,6 +114,7 @@ function PeopleContent({ capabilities, data, modeData }: {
           )}
           testId={unnamed ? 'people-unnamed' : 'people-unavailable'}
         />
+        <MemberAccounts />
         {viewerOwns && <PeopleAdvanced />}
       </div>
     )
@@ -132,6 +135,7 @@ function PeopleContent({ capabilities, data, modeData }: {
           <p className="text-[13px] text-muted pt-1" data-testid="console-pointer">{i18nT('sharedCrew.access_console')}</p>
         )}
       />
+      <MemberAccounts />
       {viewerOwns && <PeopleAdvanced />}
     </div>
   )

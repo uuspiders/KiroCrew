@@ -95,7 +95,7 @@ export function rowSourceFallback(sources: readonly ConnectionSource[]): PersonS
   return soleSource(sources.filter(sourceOn).map(s => s.id))
 }
 
-export type ViewerVia = 'kiro_login' | 'tailscale' | 'ssm' | 'local' | 'unknown'
+export type ViewerVia = 'kiro_login' | 'tailscale' | 'ssm' | 'member' | 'local' | 'unknown'
 
 const MODES: ReadonlySet<string> = new Set<CrewMode>(['personal', 'network', 'console', 'invalid'])
 

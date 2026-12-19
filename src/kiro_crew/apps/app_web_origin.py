@@ -669,6 +669,10 @@ async def serve_app_web_origin(
     gate = ssm_gate.gate if ssm_gate is not None else None
     if gate is not None and gate.owns(request):
         return await _refusal(request, 421, "arrived on the Session Manager listener")
+    from kiro_crew.dashboard.origin import member_gate_for
+
+    if member_gate_for(request) is not None:
+        return await _refusal(request, 421, "arrived on the member listener")
     if is_proxied_request(request) or not (
         is_direct_local_request(request) or is_host_forwarded_request(request)
     ):

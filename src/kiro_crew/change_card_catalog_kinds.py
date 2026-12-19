@@ -247,6 +247,9 @@ _SETTING_ORDER: dict[str, tuple[Any, ...]] = {
     "dashboard.shared_crew.tailnet_direct": (False, True),
     # On, the dashboard also listens on a loopback port for AWS SSM port forwards.
     "dashboard.shared_crew.ssm": (False, True),
+    # On, the dashboard also listens on a loopback port for a reverse proxy that
+    # serves member accounts.
+    "dashboard.shared_crew.members": (False, True),
     "skills.approval_required": (True, False),
     # On, an agent may start a Task Runner run (``task_run``); off, every start refuses.
     "taskrunner.enabled": (False, True),
@@ -440,6 +443,8 @@ _CANNOT_WIDEN_SETTINGS: frozenset[str] = frozenset(
         # The loopback port the SSM listener binds: where it listens, never who is
         # admitted. The SSM switch itself is ordered above.
         "dashboard.shared_crew.ssm_port",
+        # The same for the member listener's loopback port.
+        "dashboard.shared_crew.members_port",
     }
 )
 

@@ -51,6 +51,23 @@ class SsmGuest:
     alias: str
 
 
+#: Request keys the member listener's gate sets on a request it admitted
+#: (``dashboard.member_gate``). A reverse proxy in front of it connects from
+#: loopback, so, as for the SSM listener, every "is this machine's own user" test
+#: reads these before it trusts the peer address (``origin.is_member_request``).
+MEMBER_REQUEST_KEY = "auth_member"
+MEMBER_GUEST_REQUEST_KEY = "auth_member_guest"
+
+
+@dataclass(frozen=True)
+class MemberGuest:
+    """The member account that admitted a request on the member listener."""
+
+    member_id: str
+    username: str
+    display_name: str
+
+
 #: Session metadata key that holds the :class:`SessionAttribution` object. It
 #: is deliberately not ``created_by``, which already names the creating slot key.
 SESSION_ATTRIBUTION_META_KEY = "attribution"
@@ -88,6 +105,9 @@ class Provenance(str, enum.Enum):
     #: A person holding a Crew invite who arrived on the SSM listener
     #: (``dashboard.ssm_gate``). The invite names them; the transport proves nothing.
     SSM_INVITE = "ssm_invite"
+    #: A person signed in with a member account on the member listener
+    #: (``dashboard.member_gate``). The account names them; the transport proves nothing.
+    MEMBER_ACCOUNT = "member_account"
     #: The single local operator: a loopback or owner-minted dashboard token.
     LOCAL_OPERATOR = "local_operator"
     #: Named by the Kiro relay in its own message and handed over by this Crew's

@@ -111,3 +111,26 @@ def register(app: web.Application) -> None:
         "/api/shared-crew/people/{user_id}/display",
         _preview_only("routes_people", "api_set_display"),
     )
+    app.router.add_get("/api/shared-crew/members", _preview_only("routes_members", "api_status"))
+    app.router.add_post(
+        "/api/shared-crew/members/invites", _preview_only("routes_members", "api_create_invite")
+    )
+    app.router.add_delete(
+        "/api/shared-crew/members/invites/{invite_id}",
+        _preview_only("routes_members", "api_revoke_invite"),
+    )
+    app.router.add_post(
+        "/api/shared-crew/members/{member_id}/disable",
+        _preview_only("routes_members", "api_disable"),
+    )
+    app.router.add_post(
+        "/api/shared-crew/members/{member_id}/enable",
+        _preview_only("routes_members", "api_enable"),
+    )
+    app.router.add_post(
+        "/api/shared-crew/members/{member_id}/password",
+        _preview_only("routes_members", "api_reset_password"),
+    )
+    app.router.add_delete(
+        "/api/shared-crew/members/{member_id}", _preview_only("routes_members", "api_delete")
+    )

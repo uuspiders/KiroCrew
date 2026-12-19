@@ -22,6 +22,7 @@ _EXPECTED_VIA = {
     Provenance.TAILSCALE_DIRECT: "tailscale",
     Provenance.TAILSCALE_LISTENER: "tailscale",
     Provenance.SSM_INVITE: "ssm",
+    Provenance.MEMBER_ACCOUNT: "member",
     Provenance.LOCAL_OPERATOR: "local",
     Provenance.INTERNAL: "unknown",
     Provenance.NONE: "unknown",

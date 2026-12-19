@@ -148,6 +148,10 @@ READONLY_REASONS: dict[str, str] = {
     "dashboard.shared_crew.containment_enabled": WHY_REACH,
     "dashboard.shared_crew.hard_limits": WHY_REACH,
     "dashboard.shared_crew.ssm_port": WHY_REACH,
+    # The member listener's port and the public address its reverse proxy serves
+    # (dashboard/member_gate.py); the config file or `kirocrew config set` writes them.
+    "dashboard.shared_crew.members_port": WHY_REACH,
+    "dashboard.shared_crew.members_public_origin": WHY_REACH,
     # A second loopback listener for a reverse proxy that forwards other machines
     # (dashboard/entry_gate.py); the config file or `kirocrew config set` writes it.
     "dashboard.entry_port": WHY_REACH,
@@ -266,6 +270,7 @@ _OWNING_PAGES: dict[str, dict[str, Any]] = {
     "dashboard.shared_crew.admission_enabled": {"tab": "people"},
     "dashboard.shared_crew.tailnet_direct": {"tab": "people"},
     "dashboard.shared_crew.ssm": {"tab": "people"},
+    "dashboard.shared_crew.members": {"tab": "people"},
     "dashboard.shared_crew.principal_concurrency": {"tab": "people"},
     "dashboard.shared_crew.crew_concurrency": {"tab": "people"},
     "dashboard.shared_crew.typing_idle_seconds": {"tab": "people"},

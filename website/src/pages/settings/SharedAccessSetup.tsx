@@ -23,17 +23,18 @@ const GUIDES: Partial<Record<SourceId, string>> = {
 }
 
 /** A source's name, as its card and each person's chip read it. */
-export function sourceName(id: SourceId): string {
+export function sourceName(id: SourceId | 'member'): string {
   switch (id) {
     case 'tailscale': return i18nT('sharedCrew.setup_tailscale')
     case 'ssm': return i18nT('sharedCrew.setup_ssm')
+    case 'member': return i18nT('sharedCrew.member_source')
     case 'organization': return i18nT('sharedCrew.source_org_title')
     default: return i18nT('sharedCrew.setup_kiro_login')
   }
 }
 
 /** The source a person or an invite came in through, as a small chip on their row. */
-export function SourceChip({ id }: { id: SourceId }) {
+export function SourceChip({ id }: { id: SourceId | 'member' }) {
   return (
     <span className="inline-flex items-center rounded border border-border px-1.5 text-[11px] leading-[18px] text-muted whitespace-nowrap" data-testid="person-source" data-source={id}>
       {sourceName(id)}

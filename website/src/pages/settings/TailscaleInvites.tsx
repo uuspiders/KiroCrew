@@ -44,6 +44,7 @@ import { heldLinks, invitesPinnedOff } from '../../api/sharedCrewUi'
 import { useSharedCrewCapabilities, useSharedCrewPeople } from '../../hooks/sharedCrew/useSharedCrew'
 import { ssmStatusKey } from '../../api/sharedCrewSsm'
 import { ssmConfigured, SsmReadError, SsmTab, useSsmStatus } from './SsmInvite'
+import { useMembersStatus } from './MemberAccounts'
 import { tailnetDirectActive } from '../../components/TailnetDirectLink'
 import { buildInviteMessage, ownerDisplayName } from './inviteMessage'
 import { Badge, Btn, Input, Toggle } from '../../components/ui'
@@ -61,13 +62,14 @@ export const tailscaleInvitesKey = [...sharedCrewKeys.all, 'tailscale-invites'] 
 export const sharedCrewAccessKey = [...sharedCrewKeys.all, 'access'] as const
 
 /** The transports an invite can go over. */
-export type InviteTransport = 'tailscale' | 'ssm'
+export type InviteTransport = 'tailscale' | 'ssm' | 'member'
 
 /** Where to stop sharing, in the words of the path that shared the Crew. A new
  *  sharing path adds its case with its own catalog key. */
 function stopSharingText(transport: InviteTransport): string {
   switch (transport) {
     case 'ssm': return i18nT('sharedCrew.first_share_stop_ssm')
+    case 'member': return i18nT('sharedCrew.first_share_stop_member')
     default: return i18nT('sharedCrew.first_share_stop_tailscale')
   }
 }
@@ -76,6 +78,7 @@ function stopSharingText(transport: InviteTransport): string {
 function audienceText(transport: InviteTransport): string {
   switch (transport) {
     case 'ssm': return i18nT('sharedCrew.first_share_audience_ssm')
+    case 'member': return i18nT('sharedCrew.first_share_audience_member')
     default: return i18nT('sharedCrew.first_share_audience_tailscale')
   }
 }
@@ -703,5 +706,6 @@ export function useCanInvite(): boolean {
 export function useOwnerRead(): boolean {
   const tailscale = useInvites().data
   const ssm = useSsmStatus().data
-  return !!tailscale || !!ssm
+  const members = useMembersStatus().data
+  return !!tailscale || !!ssm || !!members
 }

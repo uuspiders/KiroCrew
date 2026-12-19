@@ -37,6 +37,7 @@ from kiro_crew.dashboard.origin import (
     is_loopback,
     is_proxied_request,
     mark_audit_claimed,
+    member_gate_for,
 )
 from kiro_crew.dashboard.refresh_tokens import (  # noqa: F401  # REFRESH_COOKIE_PATH: re-export
     MAX_REFRESH_TTL_SECS,
@@ -214,7 +215,10 @@ def token_auth_middleware(
     (:mod:`kiro_crew.dashboard.ssm_gate`). A request whose local socket is the
     SSM port is decided there, by a Crew invite alone, and never enters the token
     flow: a forwarded connection looks like a loopback one, so the port, not the
-    request, says it is not the owner.
+    request, says it is not the owner. The member listener's gate
+    (:mod:`kiro_crew.dashboard.member_gate`) is read the same way, from the app's
+    ``member_gate_ref`` holder, and decides a request on its port by a member
+    session alone.
     """
 
     # NOTE: the signing-secret and revoked-nonce singletons are NOT warmed
@@ -371,6 +375,20 @@ def token_auth_middleware(
 
     @web.middleware
     async def middleware(request: web.Request, handler: object) -> web.StreamResponse:
+        member = member_gate_for(request)
+        if member is not None:
+            # Imported only once a member gate exists (no-new-work-on-gateway-boot-path).
+            from kiro_crew.dashboard import member_gate as member_gate_module
+
+            return await member_gate_module.admit(
+                request,
+                member,
+                handler,  # type: ignore[arg-type]
+                strict_internal=internal_path_matches(request.path, internal_paths)
+                and not internal_path_matches(request.path, mixed_internal_paths),
+                log_auth=_log_auth,
+                publish=lambda req: publish_actor(req, trust=tailnet_trust, serve_peer=None),
+            )
         ssm = ssm_gate.gate if ssm_gate is not None else None
         if ssm is not None and ssm.owns(request):
             from kiro_crew.dashboard import ssm_gate as ssm_gate_module

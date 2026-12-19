@@ -842,7 +842,21 @@ function isAuthRequiredResponse(r: Response): boolean {
   return (r.status === 403 || r.status === 401) && r.headers.get('X-Auth-Required') === 'true'
 }
 
+let _memberSignInStarted = false
+
+/** Whether *r* is the member listener saying this browser's member session ended. */
+export function isMemberSignedOut(r: Response): boolean {
+  return r.status === 401 && r.headers?.get?.('X-Member-Sign-In') === '1'
+}
+
 export function checkSessionExpired(r: Response): Response {
+  // A member whose session ended (signed out elsewhere, disabled, password reset)
+  // goes to the member sign-in page, a fixed path on this origin.
+  if (isMemberSignedOut(r) && !_memberSignInStarted && typeof window !== 'undefined') {
+    _memberSignInStarted = true
+    window.location.assign('/login')
+    return r
+  }
   if (isAuthRequiredResponse(r) && !_sessionExpiredShown) {
     // When this dashboard is running embedded in the Instances pane stack
     // (an <iframe> inside the hub), don't show the paste-token banner here —

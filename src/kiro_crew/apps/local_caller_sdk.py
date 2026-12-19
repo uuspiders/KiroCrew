@@ -73,10 +73,14 @@ def is_local_internal_caller(app_name: str, request: Any) -> bool:
     path = ""
     try:
         path = str(getattr(request, "path", "") or "")
-        from kiro_crew.dashboard.origin import is_loopback, is_ssm_request, request_is_unix_socket
+        from kiro_crew.dashboard.origin import (
+            is_listener_guest_request,
+            is_loopback,
+            request_is_unix_socket,
+        )
 
         verified = request.get("internal_auth") is True
-        ssm = is_ssm_request(request)
+        ssm = is_listener_guest_request(request)
         local = request_is_unix_socket(request) or is_loopback(request.remote or "")
     except Exception:  # noqa: BLE001 - an unreadable request is no verified caller
         logger.debug("local internal caller check could not read the request", exc_info=True)

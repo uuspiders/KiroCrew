@@ -23,6 +23,7 @@ export function identityLabel(name: string, via: ViewerVia | undefined): string 
   switch (via) {
     case 'tailscale': return i18nT('sharedCrew.identity_via_tailscale', { name })
     case 'ssm': return i18nT('sharedCrew.identity_via_ssm', { name })
+    case 'member': return i18nT('sharedCrew.identity_via_member', { name })
     default: return name
   }
 }
@@ -32,6 +33,7 @@ function viaWords(via: ViewerVia | undefined): string {
   switch (via) {
     case 'tailscale': return i18nT('sharedCrew.group_via_tailscale')
     case 'ssm': return i18nT('sharedCrew.group_via_ssm')
+    case 'member': return i18nT('sharedCrew.group_via_member')
     default: return ''
   }
 }

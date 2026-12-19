@@ -521,6 +521,7 @@ if TYPE_CHECKING:
         SubagentManager,
         TaskRunner,
     )
+    from kiro_crew.dashboard.member_gate import GateRef as MemberGateRef
     from kiro_crew.dashboard.ssm_gate import GateRef as SsmGateRef
     from kiro_crew.dashboard.tailnet_direct import DirectGate, GateRef  # noqa: F401
     from kiro_crew.kiro_prerequisite import KiroPrerequisiteService
@@ -1165,12 +1166,21 @@ async def start_dashboard(
         # the daemon read that fills it runs after the bind.
         _direct: GateRef | None = None
         _ssm_ref: SsmGateRef | None = None
+        _member_ref: MemberGateRef | None = None
         if _shared_crew_preview:
             if _cfg.dashboard.shared_crew.ssm:
                 # Only an SSM-enabled launch loads the SSM modules before the bind.
                 from kiro_crew.dashboard import ssm_gate
 
                 _ssm_ref = ssm_gate.GateRef()
+            if _cfg.dashboard.shared_crew.members and not headless:
+                # Only a member-enabled launch loads the member modules; a headless
+                # gateway serves no pages, so it has no member listener. The holder
+                # sits on the app before the chain is built, so every layer outer to
+                # token auth tells the member port by its socket (origin.member_gate_for).
+                from kiro_crew.dashboard import member_gate
+
+                _member_ref = app[member_gate.APP_KEY] = member_gate.GateRef()
 
             from kiro_crew.dashboard import tailnet_direct_listener
 
@@ -1490,6 +1500,18 @@ async def start_dashboard(
 
         await ssm_gate.start_after_bind(
             app, runner, _cfg.dashboard.shared_crew, _bound_port, _ssm_ref
+        )
+    # The member site, on its own loopback port; nothing when it is off.
+    if _member_ref is not None:
+        from kiro_crew.dashboard import member_gate
+
+        await member_gate.start_after_bind(
+            app,
+            runner,
+            _cfg.dashboard.shared_crew,
+            _bound_port,
+            _member_ref,
+            entry_port=_cfg.dashboard.entry_port,
         )
     # The loopback site an MCP-registry account's catalog points Crew's servers
     # at, imported and bound only where registry mode is declared; a held port

@@ -658,3 +658,31 @@ async def test_a_failed_attach_holds_the_slot_until_the_child_has_stopped(tmp_pa
     alive["run-2"] = False
     await svc.tick()
     assert target not in svc._live and not svc._scheduler.is_active(target)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["disable", "delete"])
+async def test_revoked_member_cannot_launch_parked_work(tmp_path, clock, monkeypatch, operation):
+    from kiro_crew.shared_crew import access_set, members
+    from kiro_crew.shared_crew.identity import member_principal
+
+    monkeypatch.setattr(members, "root", lambda: tmp_path / "members")
+    monkeypatch.setattr(access_set, "_REMOVED", set())
+    _, invitation, _ = members.create_invite("Dana")
+    guest, _ = members.join(invitation, "dana", "unused")
+    who = member_principal(guest.member_id).id
+    svc = _service(tmp_path, clock)
+    parked = await _park(svc, who=who)
+    assert getattr(members, operation)(guest.member_id)
+    started = await svc.start_parked([parked.work.work_id])
+    assert started is not None
+    ran = []
+
+    async def body():
+        ran.append(True)
+
+    with pytest.raises(ag.AdmissionEnded) as ended:
+        await asyncio.wait_for(started.run(body()), BOUND)
+    assert ended.value.work.reason is ReasonCode.GRANT_REVOKED
+    assert not ran
+    assert svc.capacity(who).principal.active == 0

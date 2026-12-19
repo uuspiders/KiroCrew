@@ -32,6 +32,13 @@ GATED_ROUTES = [
     ("GET", "/api/shared-crew/tailscale/avatars/a1"),
     ("GET", "/api/shared-crew/access"),
     ("POST", "/api/shared-crew/access/first-share/ack"),
+    ("GET", "/api/shared-crew/members"),
+    ("POST", "/api/shared-crew/members/invites"),
+    ("DELETE", "/api/shared-crew/members/invites/inv-1"),
+    ("POST", "/api/shared-crew/members/m1/disable"),
+    ("POST", "/api/shared-crew/members/m1/enable"),
+    ("POST", "/api/shared-crew/members/m1/password"),
+    ("DELETE", "/api/shared-crew/members/m1"),
 ]
 
 
@@ -171,6 +178,11 @@ PREVIEW_ONLY_MODULES = [
     "kiro_crew.dashboard.tailnet_direct",
     "kiro_crew.dashboard.tailnet_direct_listener",
     "kiro_crew.dashboard.tailnet_localapi",
+    "kiro_crew.dashboard.member_gate",
+    "kiro_crew.shared_crew.routes_members",
+    "kiro_crew.shared_crew.members",
+    "kiro_crew.shared_crew.member_passwords",
+    "kiro_crew.shared_crew.member_throttle",
 ]
 
 

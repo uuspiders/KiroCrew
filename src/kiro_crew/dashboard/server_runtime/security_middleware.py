@@ -625,9 +625,12 @@ def build_host_canonical_redirect(
         # SSM port is never canonicalized; it stays on the literal host dialled.
         # Inline, not a helper: this module's globals are the server facade's.
         ssm_gate = getattr(request.app.get("ssm_gate_ref"), "gate", None)
+        # The member port likewise stays on the name its reverse proxy sends.
+        member_gate = getattr(request.app.get("member_gate_ref"), "gate", None)
         if (
             canonical_host
             and not (ssm_gate is not None and ssm_gate.owns(request))
+            and not (member_gate is not None and member_gate.owns(request))
             and should_canonicalize_host(
                 request.host,
                 canonical_host,

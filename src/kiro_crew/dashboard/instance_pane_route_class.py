@@ -266,6 +266,15 @@ _DENY_LISTED: frozenset[tuple[str, str]] = frozenset(
         ("DELETE", "/api/shared-crew/tailscale/credential"),
         ("POST", "/api/shared-crew/tailscale/invites"),
         ("DELETE", "/api/shared-crew/tailscale/invites/{invite_id}"),
+        # Shared-crew member accounts: join links (the link IS a credential), password
+        # resets, and the account list and switches that decide who holds a session.
+        ("GET", "/api/shared-crew/members"),
+        ("POST", "/api/shared-crew/members/invites"),
+        ("DELETE", "/api/shared-crew/members/invites/{invite_id}"),
+        ("POST", "/api/shared-crew/members/{member_id}/disable"),
+        ("POST", "/api/shared-crew/members/{member_id}/enable"),
+        ("POST", "/api/shared-crew/members/{member_id}/password"),
+        ("DELETE", "/api/shared-crew/members/{member_id}"),
         # Channel login/pairing QR mints (the QR IS the credential to pair a
         # device). The qr/status GET only polls and carries no secret, so it stays
         # in ALLOW.
